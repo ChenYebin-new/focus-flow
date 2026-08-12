@@ -5,10 +5,10 @@ from datetime import datetime
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtGui import QColor, QCloseEvent
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QButtonGroup, QDialog, QDialogButtonBox,
+    QAbstractItemView, QApplication, QDialog, QDialogButtonBox,
     QFormLayout, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPushButton,
-    QRadioButton, QSpinBox, QVBoxLayout, QWidget,
+    QSpinBox, QVBoxLayout, QWidget,
 )
 
 from .database import Database
@@ -23,6 +23,7 @@ class MainWindow(QMainWindow):
         self.projects = ProjectService(database)
         self.timer_service = TimerService(database)
         self.selected_project_id: str | None = None
+        self.selected_mode = "stopwatch"
         self.setWindowTitle("FocusFlow · 专注计时")
         self.setMinimumSize(920, 600)
         self.resize(1080, 680)
@@ -100,13 +101,14 @@ class MainWindow(QMainWindow):
 
         mode_layout = QHBoxLayout()
         mode_layout.setAlignment(Qt.AlignCenter)
-        self.stopwatch_mode = QRadioButton("正向计时")
-        self.countdown_mode = QRadioButton("倒计时")
-        self.stopwatch_mode.setChecked(True)
-        self.mode_group = QButtonGroup(self)
-        self.mode_group.addButton(self.stopwatch_mode)
-        self.mode_group.addButton(self.countdown_mode)
-        self.stopwatch_mode.toggled.connect(self.refresh_timer_view)
+        self.stopwatch_mode = QPushButton("正向计时")
+        self.countdown_mode = QPushButton("倒计时")
+        self.stopwatch_mode.setObjectName("modeButton")
+        self.countdown_mode.setObjectName("modeButton")
+        self.stopwatch_mode.setCheckable(True)
+        self.countdown_mode.setCheckable(True)
+        self.stopwatch_mode.clicked.connect(lambda: self.select_mode("stopwatch"))
+        self.countdown_mode.clicked.connect(lambda: self.select_mode("countdown"))
         mode_layout.addWidget(self.stopwatch_mode)
         mode_layout.addSpacing(16)
         mode_layout.addWidget(self.countdown_mode)
@@ -124,6 +126,7 @@ class MainWindow(QMainWindow):
         self.duration_input.setRange(1, 720)
         self.duration_input.setValue(25)
         self.duration_input.setSuffix(" 分钟")
+        self.duration_input.valueChanged.connect(self.duration_changed)
         preset_layout.addWidget(self.duration_input)
         layout.addLayout(preset_layout)
 
@@ -177,6 +180,8 @@ class MainWindow(QMainWindow):
             QPushButton:disabled { color: #ABB1BF; background: #F8F9FB; }
             QPushButton#primaryButton { background: #526FDB; color: white; border: none; padding: 10px 22px; font-weight: 700; }
             QPushButton#primaryButton:hover { background: #425FC6; }
+            QPushButton#modeButton { min-width: 112px; background: #F4F6FA; color: #536078; }
+            QPushButton#modeButton:checked { background: #E7ECFD; color: #283D81; border: 1px solid #526FDB; font-weight: 700; }
             QListWidget { background: #FAFBFD; border: 1px solid #E7E9F0; border-radius: 10px; padding: 5px; }
             QListWidget::item { padding: 9px; border-radius: 7px; }
             QListWidget::item:selected { background: #E7ECFD; color: #283D81; font-weight: 700; }
@@ -254,13 +259,31 @@ class MainWindow(QMainWindow):
         if not self.selected_project_id:
             self.show_error("请先选择或新建一个学习项目。")
             return
-        mode = "countdown" if self.countdown_mode.isChecked() else "stopwatch"
+        mode = self.selected_mode
         duration = self.duration_input.value() * 60 if mode == "countdown" else None
         try:
             self.timer_service.start(self.selected_project_id, mode, duration)
             self.refresh_timer_view()
         except (ValueError, RuntimeError) as error:
             self.show_error(str(error))
+
+    def select_mode(self, mode: str) -> None:
+        """Select a timer mode through the two visible mode buttons."""
+        if self.timer_service.active:
+            return
+        self.selected_mode = mode
+        self.stopwatch_mode.blockSignals(True)
+        self.countdown_mode.blockSignals(True)
+        self.stopwatch_mode.setChecked(mode == "stopwatch")
+        self.countdown_mode.setChecked(mode == "countdown")
+        self.stopwatch_mode.blockSignals(False)
+        self.countdown_mode.blockSignals(False)
+        self.refresh_timer_view()
+
+    def duration_changed(self, _minutes: int) -> None:
+        """Show an edited countdown duration immediately before starting."""
+        if not self.timer_service.active and self.selected_mode == "countdown":
+            self.refresh_timer_view()
 
     def pause_timer(self) -> None:
         try:
@@ -301,8 +324,8 @@ class MainWindow(QMainWindow):
 
     def refresh_timer_view(self) -> None:
         active = self.timer_service.active
-        is_countdown = self.countdown_mode.isChecked()
         if active:
+            self.selected_mode = active.mode
             project = self.database.get_project(active.project_id)
             self.current_project_label.setText(project.name if project else "正在专注")
             seconds = self.timer_service.remaining_seconds() if active.mode == "countdown" else self.timer_service.elapsed_seconds()
@@ -321,6 +344,7 @@ class MainWindow(QMainWindow):
             for button in self.preset_buttons:
                 button.setEnabled(False)
         else:
+            is_countdown = self.selected_mode == "countdown"
             project = self.database.get_project(self.selected_project_id) if self.selected_project_id else None
             self.current_project_label.setText(project.name if project else "选择一个学习项目")
             self.timer_display.setText(format_duration(self.duration_input.value() * 60) if is_countdown else "00:00:00")
@@ -331,6 +355,8 @@ class MainWindow(QMainWindow):
             self.discard_button.setVisible(False)
             self.stopwatch_mode.setEnabled(True)
             self.countdown_mode.setEnabled(True)
+            self.stopwatch_mode.setChecked(not is_countdown)
+            self.countdown_mode.setChecked(is_countdown)
             self.duration_input.setEnabled(is_countdown)
             for button in self.preset_buttons:
                 button.setEnabled(is_countdown)

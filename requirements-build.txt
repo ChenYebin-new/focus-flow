@@ -1,0 +1,3 @@
+# Build-only dependencies. Install these in the existing virtual environment.
+Pillow>=11,<12
+PyInstaller==6.21.0

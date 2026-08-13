@@ -7,4 +7,6 @@ __pycache__/
 *.sqlite
 dist/
 build/
+release/
 *.spec
+assets/icon/*-source.png

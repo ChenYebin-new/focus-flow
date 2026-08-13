@@ -6,7 +6,7 @@ from app.version import __version__
 
 
 def test_version_is_a_release_version():
-    assert __version__ == "1.2.0"
+    assert __version__ == "1.2.1"
 
 
 def test_portable_database_is_stored_beside_the_application(tmp_path):

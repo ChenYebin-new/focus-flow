@@ -29,6 +29,12 @@ def timer_text(window) -> str:
     return f"{window.timer_hours.text()}:{window.timer_minutes.text()}:{window.timer_seconds.text()}"
 
 
+def resize_focus_window(window, qtbot, width: int, height: int) -> None:
+    window.resize(width, height)
+    window.show()
+    qtbot.wait(20)
+
+
 def test_navigation_exposes_focus_statistics_and_settings(tmp_path, qtbot):
     window, database = build_window(tmp_path, qtbot)
     try:
@@ -86,6 +92,46 @@ def test_focus_card_uses_readable_dark_text_and_transparent_labels(tmp_path, qtb
         assert "QLabel { background:transparent" in window.styleSheet()
         assert "color:#172554" in window.styleSheet()
         assert window.completion_banner.isHidden()
+    finally:
+        close_window(window, database)
+
+
+def test_timer_card_adapts_without_clipping_at_supported_window_heights(tmp_path, qtbot):
+    window, database = build_window(tmp_path, qtbot)
+    try:
+        resize_focus_window(window, qtbot, 1080, 700)
+        compact_digits = window.timer_hours.font().pixelSize()
+        compact_colon = window.timer_first_colon.font().pixelSize()
+        assert window.size().width() == 1080 and window.size().height() == 700
+        assert window.is_compact_focus_layout
+        assert window.timer_display.height() >= window.timer_hours.fontMetrics().height()
+        assert window.timer_hours.height() >= window.timer_hours.fontMetrics().height()
+        assert not window.round_label.isVisible()
+        assert window.start_button.isVisible()
+        assert window.start_button.geometry().bottom() <= window.focus_card.contentsRect().bottom()
+
+        resize_focus_window(window, qtbot, 1080, 725)
+        assert window.is_compact_focus_layout
+        assert window.timer_display.height() >= window.timer_hours.fontMetrics().height()
+
+        resize_focus_window(window, qtbot, 1220, 780)
+        assert not window.is_compact_focus_layout
+        assert window.timer_hours.font().pixelSize() > compact_digits
+        assert window.timer_first_colon.font().pixelSize() > compact_colon
+        assert window.timer_display.height() >= window.timer_hours.fontMetrics().height()
+    finally:
+        close_window(window, database)
+
+
+def test_compact_pomodoro_keeps_round_label_without_clipping_timer(tmp_path, qtbot):
+    window, database = build_window(tmp_path, qtbot)
+    try:
+        resize_focus_window(window, qtbot, 1080, 700)
+        qtbot.mouseClick(window.pomodoro_mode, Qt.LeftButton)
+        assert window.round_label.isVisible()
+        assert window.round_label.text() == "第 1 / 4 轮"
+        assert window.timer_display.height() >= window.timer_hours.fontMetrics().height()
+        assert window.round_label.geometry().bottom() < window.start_button.geometry().top()
     finally:
         close_window(window, database)
 

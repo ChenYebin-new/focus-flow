@@ -1,6 +1,6 @@
 ; FocusFlow per-user Windows installer. Compile through scripts/build_windows.ps1.
 #ifndef AppVersion
-  #define AppVersion "1.2.0"
+  #define AppVersion "1.2.1"
 #endif
 
 #define AppName "FocusFlow"

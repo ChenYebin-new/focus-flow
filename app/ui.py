@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt, QTimer
-from PySide6.QtGui import QAction, QColor, QCloseEvent, QFont, QIcon, QPainter
+from PySide6.QtGui import QAction, QColor, QCloseEvent, QFont, QIcon, QPainter, QResizeEvent
 from PySide6.QtWidgets import (
     QComboBox, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QInputDialog, QLabel,
     QListWidget, QMainWindow, QMessageBox, QPushButton, QSpinBox, QStackedWidget,
@@ -25,6 +25,10 @@ STAGE_LABELS = {
     "short_break": "短休息",
     "long_break": "长休息",
 }
+
+COMPACT_WINDOW_MAX_HEIGHT = 740
+NORMAL_FOCUS_CARD_MARGINS = (38, 26, 38, 28)
+COMPACT_FOCUS_CARD_MARGINS = (26, 14, 26, 16)
 
 
 class WeeklyChart(QWidget):
@@ -75,10 +79,12 @@ class MainWindow(QMainWindow):
             self.setWindowIcon(icon)
         self._exit_requested = False
         self.tray_icon: QSystemTrayIcon | None = None
+        self._compact_focus_layout: bool | None = None
         self.setMinimumSize(1080, 700)
         self.resize(1220, 780)
         self._build_ui()
         self._apply_style()
+        self._update_focus_density()
         self.refresh_projects()
         self.navigate(0)
         self.refresh_all()
@@ -194,35 +200,37 @@ class MainWindow(QMainWindow):
 
     def _focus_card(self) -> QWidget:
         card = QFrame(); card.setObjectName("focusCard")
-        layout = QVBoxLayout(card); layout.setContentsMargins(38, 26, 38, 28); layout.setSpacing(12)
+        self.focus_card = card
+        self.focus_card_layout = QVBoxLayout(card); self.focus_card_layout.setContentsMargins(*NORMAL_FOCUS_CARD_MARGINS); self.focus_card_layout.setSpacing(12)
         self.completion_banner = QLabel()
         self.completion_banner.setObjectName("completionBanner")
         self.completion_banner.setAlignment(Qt.AlignCenter)
         self.completion_banner.setWordWrap(True)
-        layout.addWidget(self.completion_banner)
-        self.stage_label = QLabel("自由专注"); self.stage_label.setObjectName("eyebrow"); self.stage_label.setAlignment(Qt.AlignCenter); layout.addWidget(self.stage_label)
-        self.project_label = QLabel("选择一个学习项目"); self.project_label.setObjectName("focusProject"); self.project_label.setAlignment(Qt.AlignCenter); layout.addWidget(self.project_label)
+        self.focus_card_layout.addWidget(self.completion_banner)
+        self.stage_label = QLabel("自由专注"); self.stage_label.setObjectName("eyebrow"); self.stage_label.setAlignment(Qt.AlignCenter); self.focus_card_layout.addWidget(self.stage_label)
+        self.project_label = QLabel("选择一个学习项目"); self.project_label.setObjectName("focusProject"); self.project_label.setAlignment(Qt.AlignCenter); self.focus_card_layout.addWidget(self.project_label)
         self.timer_display = QWidget(); self.timer_display.setObjectName("timerDisplay")
         timer_layout = QHBoxLayout(self.timer_display); timer_layout.setContentsMargins(0, 0, 0, 0); timer_layout.setSpacing(6); timer_layout.setAlignment(Qt.AlignCenter)
         self.timer_hours = self._label("00", "timerDigits"); self.timer_first_colon = self._label(":", "timerColon")
         self.timer_minutes = self._label("00", "timerDigits"); self.timer_second_colon = self._label(":", "timerColon")
         self.timer_seconds = self._label("00", "timerDigits")
-        for part in (self.timer_hours, self.timer_first_colon, self.timer_minutes, self.timer_second_colon, self.timer_seconds): timer_layout.addWidget(part)
-        layout.addWidget(self.timer_display)
-        self.round_label = QLabel(); self.round_label.setObjectName("roundLabel"); self.round_label.setAlignment(Qt.AlignCenter); layout.addWidget(self.round_label)
+        self.timer_parts = (self.timer_hours, self.timer_first_colon, self.timer_minutes, self.timer_second_colon, self.timer_seconds)
+        for part in self.timer_parts: timer_layout.addWidget(part)
+        self.focus_card_layout.addWidget(self.timer_display)
+        self.round_label = QLabel(); self.round_label.setObjectName("roundLabel"); self.round_label.setAlignment(Qt.AlignCenter); self.focus_card_layout.addWidget(self.round_label)
         modes = QHBoxLayout(); modes.setAlignment(Qt.AlignCenter); modes.setSpacing(0)
         self.free_mode = self._mode_button("自由计时", "study_stopwatch")
         self.countdown_mode = self._mode_button("倒计时", "study_countdown")
         self.pomodoro_mode = self._mode_button("番茄钟", "pomodoro_focus")
         self.stopwatch_mode = self.free_mode
         for button in (self.free_mode, self.countdown_mode, self.pomodoro_mode): modes.addWidget(button)
-        layout.addLayout(modes)
+        self.focus_card_layout.addLayout(modes)
         duration = QHBoxLayout(); duration.setAlignment(Qt.AlignCenter); duration.setSpacing(8)
         self.preset_buttons: list[QPushButton] = []
         for minutes in (25, 45, 60):
             button = QPushButton(f"{minutes} 分钟"); button.setObjectName("presetButton"); button.clicked.connect(lambda _=False, value=minutes: self.set_duration(value)); duration.addWidget(button); self.preset_buttons.append(button)
         self.duration_input = QSpinBox(); self.duration_input.setRange(1, 720); self.duration_input.setValue(25); self.duration_input.setSuffix(" 分钟"); self.duration_input.valueChanged.connect(lambda _: self.refresh_focus()); duration.addWidget(self.duration_input)
-        layout.addLayout(duration)
+        self.focus_card_layout.addLayout(duration)
         controls = QHBoxLayout(); controls.setAlignment(Qt.AlignCenter); controls.setSpacing(10)
         self.start_button = self._button("开始专注", "primaryButton", self.start_timer)
         self.pause_button = self._button("暂停", "secondaryButton", self.pause_timer)
@@ -231,7 +239,7 @@ class MainWindow(QMainWindow):
         self.discard_button = self._button("放弃", "dangerButton", self.discard_timer)
         self.next_button = self._button("开始休息", "primaryButton", self.start_pending_stage)
         for button in (self.start_button, self.pause_button, self.resume_button, self.finish_button, self.discard_button, self.next_button): controls.addWidget(button)
-        layout.addLayout(controls)
+        self.focus_card_layout.addLayout(controls)
         return card
 
     def _mode_button(self, text: str, mode: str) -> QPushButton:
@@ -296,6 +304,8 @@ class MainWindow(QMainWindow):
             QLabel#eyebrow { color:#596579; font-size:13px; font-weight:700; } QLabel#focusProject { color:#27334A; font-size:22px; font-weight:700; }
             QWidget#timerDisplay { background:transparent; } QLabel#timerDigits { color:#172554; font-family:'Segoe UI Semibold','Microsoft YaHei UI'; font-size:68px; font-weight:800; padding:0; }
             QLabel#timerColon { color:#64748B; font-family:'Segoe UI','Microsoft YaHei UI'; font-size:44px; font-weight:600; padding:0 1px 8px 1px; }
+            QLabel#timerDigits[compact="true"] { font-size:48px; } QLabel#timerColon[compact="true"] { font-size:32px; padding-bottom:5px; }
+            QLabel#eyebrow[compact="true"] { font-size:12px; } QLabel#focusProject[compact="true"] { font-size:19px; }
             QLabel#roundLabel { color:#667085; font-size:13px; min-height:18px; }
             QFrame#surfaceCard, QFrame#metricCard { background:#FFFFFF; border:1px solid #E7E8ED; border-radius:16px; }
             QLabel#cardTitle { color:#26334A; font-size:16px; font-weight:800; } QLabel#bodyText { color:#445166; font-size:14px; } QLabel#mutedText { color:#727B8C; font-size:13px; }
@@ -312,6 +322,30 @@ class MainWindow(QMainWindow):
             QComboBox:hover, QSpinBox:hover { border-color:#AEBBDA; } QComboBox QAbstractItemView { color:#27334A; background:#FFFFFF; border:1px solid #C9D1DF; border-radius:8px; padding:4px; outline:0; selection-background-color:#E8ECFF; selection-color:#263A9B; } QComboBox QAbstractItemView::item { min-height:30px; padding:7px 10px; } QComboBox QAbstractItemView::item:hover { background:#F1F4FF; color:#1E3A8A; }
             QListWidget#recordList { color:#334155; background:transparent; border:0; outline:0; } QListWidget#recordList::item { padding:9px 8px; border-bottom:1px solid #EEF0F3; } QListWidget#recordList::item:selected { background:#EEF2FF; color:#25377D; }
         """)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        if hasattr(self, "timer_display"):
+            self._update_focus_density()
+
+    def _update_focus_density(self) -> None:
+        compact = self.height() <= COMPACT_WINDOW_MAX_HEIGHT
+        if compact == self._compact_focus_layout:
+            return
+        self._compact_focus_layout = compact
+        margins = COMPACT_FOCUS_CARD_MARGINS if compact else NORMAL_FOCUS_CARD_MARGINS
+        self.focus_card_layout.setContentsMargins(*margins)
+        self.focus_card_layout.setSpacing(8 if compact else 12)
+        for label in (*self.timer_parts, self.stage_label, self.project_label):
+            label.setProperty("compact", compact)
+            label.style().unpolish(label)
+            label.style().polish(label)
+        self.timer_display.setFixedHeight(max(part.sizeHint().height() for part in self.timer_parts) + 4)
+        self.focus_card_layout.invalidate()
+
+    @property
+    def is_compact_focus_layout(self) -> bool:
+        return bool(self._compact_focus_layout)
 
     def navigate(self, page: int) -> None:
         self.pages.setCurrentIndex(page)
@@ -453,7 +487,9 @@ class MainWindow(QMainWindow):
         else: seconds = 0
         self.stage_label.setText(STAGE_LABELS.get(mode, "专注")); self.project_label.setText(project.name if project else "选择一个学习项目"); self._set_timer_text(seconds)
         round_number = active.pomodoro_round if active else self.pomodoro_round
-        self.round_label.setText(f"第 {round_number} / 4 轮" if mode in {"pomodoro_focus", "short_break", "long_break"} else "")
+        shows_round = mode in {"pomodoro_focus", "short_break", "long_break"}
+        self.round_label.setText(f"第 {round_number} / 4 轮" if shows_round else "")
+        self.round_label.setVisible(shows_round)
         self.duration_input.setEnabled(not locked and mode == "study_countdown")
         for button in self.preset_buttons: button.setEnabled(not locked and mode == "study_countdown")
         self.project_combo.setEnabled(not locked); self.start_button.setVisible(not active and not self.pending_stage); self.start_button.setEnabled(bool(project) and not self.pending_stage)

@@ -34,8 +34,8 @@ SQLite 不需要单独下载安装：Python 自带 `sqlite3` 模块。学习数�
 
 发布后可在 GitHub Release 下载以下任一文件，无需安装 Python 或 SQLite：
 
-- `FocusFlow-v1.2.0-windows-x64-portable.zip`：解压后运行其中的 `FocusFlow.exe`。请保留 `FocusFlow.portable` 和 `data` 文件夹；个人数据将保存为 `data\focusflow.db`，适合 U 盘或随文件夹迁移使用。
-- `FocusFlow-Setup-v1.2.0-windows-x64.exe`：安装到当前 Windows 用户目录，提供开始菜单、可选桌面快捷方式与卸载入口；个人数据仍使用 `%APPDATA%\FocusFlow\focusflow.db`，卸载应用不会删除数据。
+- `FocusFlow-v1.2.1-windows-x64-portable.zip`：解压后运行其中的 `FocusFlow.exe`。请保留 `FocusFlow.portable` 和 `data` 文件夹；个人数据将保存为 `data\focusflow.db`，适合 U 盘或随文件夹迁移使用。
+- `FocusFlow-Setup-v1.2.1-windows-x64.exe`：安装到当前 Windows 用户目录，提供开始菜单、可选桌面快捷方式与卸载入口；个人数据仍使用 `%APPDATA%\FocusFlow\focusflow.db`，卸载应用不会删除数据。
 
 右上角关闭窗口会将应用隐藏到系统托盘，活动计时会继续。需要真正退出时，右键点击托盘图标并选择“退出 FocusFlow”。首次打开未签名的个人应用时，Windows 可能显示信誉提示。
 
@@ -146,6 +146,13 @@ docs/                发布与维护文档
 ## 更新日志
 
 后续每次功能、依赖、运行方式或重要修复发生变化时，都会同步更新本节。
+
+### v1.2.1 — 2026-08-13
+
+- 修复在 `1080×700`、`1080×725` 等紧凑窗口尺寸下，大号时钟数字和冒号可能被上下裁切的问题；计时卡会自动缩小字号、留白和间距，并在窗口恢复后还原完整布局；
+- 为计时数字区域增加稳定高度与抗压缩保护，拖动缩放窗口时不会改变计时数值或造成控件重叠；
+- 普通计时与倒计时不再保留空白的番茄钟轮次占位；番茄钟紧凑布局仍会显示当前轮次；
+- 增加三种窗口尺寸及紧凑番茄钟场景的 `pytest-qt` 回归测试；更新 Windows 便携版和安装版文件名至 `v1.2.1`。
 
 ### v1.2.0 — 2026-08-13
 
